@@ -1,0 +1,206 @@
+# Fork build: takes upstream WordCraft (storytold/wordcraft, branch main), applies this fork's
+# patches from fork/patches/, builds the Linux packages and publishes them as a release of this
+# fork. Runs once a day and skips the build when neither upstream nor the patches changed.
+# See fork/README.md.
+name: Fork build
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even when upstream and the patches have not changed"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "fork/**"
+      - ".github/workflows/fork-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: storytold/wordcraft
+  UPSTREAM_REF: main
+  # How many fork releases to keep; older ones (and their tags) are deleted after a new one is published.
+  KEEP_RELEASES: "10"
+
+jobs:
+  check:
+    name: Anything new upstream?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.state.outputs.build }}
+      upstream_sha: ${{ steps.state.outputs.upstream_sha }}
+      key: ${{ steps.state.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /fork/
+            /.github/workflows/fork-build.yml
+      - id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$UPSTREAM_REPO/commits/$UPSTREAM_REF" --jq .sha)
+          # The build key: the upstream commit plus the patches and this workflow, so a change to
+          # either side rebuilds.
+          patches=$(cat fork/patches/*.patch .github/workflows/fork-build.yml | sha256sum | cut -c1-12)
+          key="$sha-$patches"
+          last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName,name \
+            --jq '[.[] | select(.name | startswith("WordCraft fork "))][0].tagName // ""')
+          last_key=""
+          if [ -n "$last_tag" ]; then
+            last_key=$(gh release view "$last_tag" -R "$GITHUB_REPOSITORY" --json body --jq .body | sed -n 's/^Build key: //p')
+          fi
+          echo "upstream $UPSTREAM_REPO@$UPSTREAM_REF: $sha"
+          echo "build key: $key (last published: ${last_key:-none})"
+          build=true
+          if [ "$key" = "$last_key" ] && [ "$FORCE" != "true" ]; then
+            build=false
+            echo "::notice::Nothing new upstream or in the patches; no build."
+          fi
+          {
+            echo "build=$build"
+            echo "upstream_sha=$sha"
+            echo "key=$key"
+          } >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Build and release (Linux x86_64)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    # The oldest supported Ubuntu runner, so the binaries also run on newer distros (glibc 2.35).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      UPSTREAM_SHA: ${{ needs.check.outputs.upstream_sha }}
+      BUILD_KEY: ${{ needs.check.outputs.key }}
+    steps:
+      - name: Check out upstream WordCraft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ needs.check.outputs.upstream_sha }}
+          persist-credentials: false
+      - name: Check out this fork's patches
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .fork
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /fork/
+      - name: Apply the fork's patches
+        run: |
+          set -euo pipefail
+          for p in .fork/fork/patches/*.patch; do
+            echo "==> $(basename "$p")"
+            if ! git apply --verbose "$p"; then
+              echo "::error title=Patch no longer applies::$(basename "$p") does not apply to $UPSTREAM_REPO@$UPSTREAM_SHA. Update it in fork/patches/."
+              exit 1
+            fi
+          done
+          git diff --stat
+      - name: Read the upstream pins
+        id: pins
+        run: |
+          set -euo pipefail
+          # The craft-fonts commit upstream's own release uses.
+          fonts=$(sed -n 's/^[[:space:]]*craft-fonts-ref:[[:space:]]*\([0-9a-f]\{40\}\).*/\1/p' .github/workflows/release.yml | head -1)
+          echo "craft-fonts: ${fonts:-none}"
+          echo "fonts=$fonts" >>"$GITHUB_OUTPUT"
+      - name: Check out craft-fonts
+        if: steps.pins.outputs.fonts != ''
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: ${{ steps.pins.outputs.fonts }}
+      - name: Check out craft-i18n
+        uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - name: Install build dependencies
+        uses: storytold/craft-common-actions/actions/install-linux-deps@main
+        with:
+          deb-arch: amd64
+      - id: rust
+        uses: storytold/craft-common-actions/actions/rust-channel@main
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          targets: ${{ steps.rust.outputs.targets }}
+          components: ${{ steps.rust.outputs.components }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fork-linux-x86_64
+      - name: Set the fork version
+        id: version
+        run: |
+          set -euo pipefail
+          base=$(awk '/^\[/ { in_pkg = ($0 == "[workspace.package]"); next } in_pkg && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }' Cargo.toml)
+          base=${base%%-*}
+          # A pre-release label the updater follows, so a fork build is offered the next fork build.
+          version="$base-beta.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          cargo xtask version set "$version"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Build and package (AppImage, deb, tar.gz)
+        env:
+          WORDCRAFT_BUILD_SHA: ${{ needs.check.outputs.upstream_sha }}
+          CRAFT_FONTS_DIR: ${{ steps.pins.outputs.fonts != '' && format('{0}/craft-fonts', github.workspace) || '' }}
+          CRAFT_FONTS_REQUIRED: ${{ steps.pins.outputs.fonts != '' && '1' || '' }}
+        run: packaging/linux/package.sh --formats "appimage deb tar"
+      - name: Check the packages
+        run: |
+          ls -la dist/release
+          dpkg-deb --info dist/release/*.deb
+          for appimage in dist/release/*.AppImage; do
+            chmod +x "$appimage"
+            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version || true
+          done
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist/release && sha256sum -- * >SHA256SUMS.txt)
+          {
+            echo "WordCraft built from upstream [\`${UPSTREAM_SHA:0:12}\`](https://github.com/$UPSTREAM_REPO/commit/$UPSTREAM_SHA) with this fork's patches:"
+            echo
+            for p in .fork/fork/patches/*.patch; do echo "- \`$(basename "$p")\`"; done
+            echo
+            echo "Install on Ubuntu: \`sudo apt install ./wordcraft-$VERSION-linux-x86_64.deb\`"
+            echo
+            echo "Build key: $BUILD_KEY"
+          } >notes.md
+          gh release create "v$VERSION" dist/release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "${{ github.event.repository.default_branch }}" \
+            --title "WordCraft fork $VERSION" \
+            --notes-file notes.md \
+            --latest
+      - name: Delete old fork releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName,name \
+            --jq "[.[] | select(.name | startswith(\"WordCraft fork \"))][$KEEP_RELEASES:][].tagName" |
+            while read -r tag; do
+              echo "deleting $tag"
+              gh release delete "$tag" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

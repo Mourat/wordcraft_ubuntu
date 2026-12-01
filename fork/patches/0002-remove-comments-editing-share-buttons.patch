@@ -1,0 +1,54 @@
+diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+index a61f9c4a..1e9f3911 100644
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -1,13 +1,9 @@
+ //! The ribbon: tab strip and every tab's groups. Each control runs a command by id.
+ 
+ use craft::behavior::IconId;
+-use craft::keymap::CommandRef;
+ use craft::menu::ribbon::RibbonLook;
+ use craft::menu::{Ribbon, RibbonOutput, RibbonRow, RibbonTab};
+-use craft::theme::Variant;
+-use craft::ui::contract::{Bind, Entry};
+-use craft::ui::primitives::IconSpec;
+-use craft::ui::tabs::StripEnd;
++use craft::ui::contract::Bind;
+ use egui::Ui;
+ use serde_json::json;
+ 
+@@ -141,33 +137,13 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
+         })
+         .collect();
+ 
+-    let track = app.session.doc.settings.track_changes;
+-    let editing_label = if track { tl!("Reviewing") } else { tl!("Editing") };
+-    let modes = [
+-        Entry::new(CommandRef::with_params("review.trackChanges", json!({"value": false})), tl!("Editing — edit the document directly").to_string())
+-            .checked(!track),
+-        Entry::new(CommandRef::with_params("review.trackChanges", json!({"value": true})), tl!("Reviewing — edits become suggestions").to_string())
+-            .checked(track),
+-    ];
+-    let ends = [
+-        // The strip lays these out start to end, so Share, the old strip's outermost button, comes last. Comments and
+-        // Editing are plain (ghost) buttons, as in v0.18.1; Share is a filled accent button.
+-        StripEnd::command(tl!("Comments").to_string(), IconSpec::svg(IconId::new("comment")), CommandRef::new("view.commentsPane")),
+-        StripEnd::menu(editing_label.to_string(), IconSpec::svg(IconId::new("wordcraft.pencil")), &modes),
+-        StripEnd::command(
+-            tl!("Share").to_string(),
+-            IconSpec::svg(IconId::new("share")),
+-            CommandRef::with_params("ui.backstage", json!({"value": true, "page": "export"})),
+-        )
+-        .variant(Variant::PRIMARY),
+-    ];
++    // Fork: no Comments, Editing or Share buttons at the end of the tab strip.
+     // The context menu's body captures these, never `app`, which the row body borrows.
+     let qat: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
+     let qat_shown = app.ui.quick_access_toolbar;
+     // The collapse state is written through `ui.collapseRibbon`, the one write path, when the strip toggles it.
+     let mut collapsed = app.ui.ribbon_collapsed;
+     let out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))
+-        .trailing(&ends)
+         .minimised(Bind::bound(&mut collapsed))
+         .context_menu(&mut |ui, request, _| context_menu::rows(ui, request, &qat, qat_shown))
+         // The old ribbon drew its large icons 32 points square and every other icon 17, and its
