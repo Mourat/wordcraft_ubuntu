@@ -1,0 +1,14 @@
+diff --git a/crates/ui-egui/src/os_window.rs b/crates/ui-egui/src/os_window.rs
+index 7bcc78ac..af863cde 100644
+--- a/crates/ui-egui/src/os_window.rs
++++ b/crates/ui-egui/src/os_window.rs
+@@ -4,7 +4,8 @@
+ //! rules can match them. Without one the app id is empty.
+ 
+ /// Matches the `.desktop` file and hicolor icon name, so Wayland docks pick up the icon.
+-pub const APP_ID: &str = "ai.storyteller.wordcraft";
++// Fork: its own window id, matching its desktop entry, so the official WordCraft beside it is a separate app.
++pub const APP_ID: &str = "ai.storyteller.wordcraft-fork";
+ 
+ /// Immutable startup identity. The desktop selects it before any UI/runtime service is created.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]

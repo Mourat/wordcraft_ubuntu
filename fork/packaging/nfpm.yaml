@@ -1,0 +1,61 @@
+# The fork's .deb (nfpm), written by package-fork.sh, which replaces @STAGE@ with the staged tree
+# and exports VERSION, NFPM_ARCH and WORDCRAFT_MAINTAINER. Every installed path carries the fork's
+# own name, so it installs beside the official `wordcraft` package. The dependencies follow
+# upstream's packaging/linux/nfpm.yaml.
+name: wordcraft-fork
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: graphics
+priority: optional
+maintainer: ${WORDCRAFT_MAINTAINER}
+homepage: https://github.com/Mourat/wordcraft_ubuntu
+license: MIT OR Apache-2.0
+description: |-
+  WordCraft built from upstream main with this fork's patches.
+  A separate program from the official WordCraft: its own commands
+  (wordcraft-fork, wordcraft-fork-cli), menu entry and window, so both can be
+  installed side by side. Settings in ~/.config/wordcraft are shared.
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libxkbcommon0
+      - libvulkan1 | libegl1
+    recommends:
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxkbcommon-x11-0
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+      - espeak-ng | speech-dispatcher
+
+contents:
+  - src: "@STAGE@/usr/bin/wordcraft-fork"
+    dst: /usr/bin/wordcraft-fork
+    file_info: { mode: 0755 }
+  - src: "@STAGE@/usr/bin/wordcraft-fork-cli"
+    dst: /usr/bin/wordcraft-fork-cli
+    file_info: { mode: 0755 }
+  - src: "@STAGE@/usr/share/applications/ai.storyteller.wordcraft-fork.desktop"
+    dst: /usr/share/applications/ai.storyteller.wordcraft-fork.desktop
+  - src: "@STAGE@/usr/share/mime/packages/ai.storyteller.wordcraft-fork.xml"
+    dst: /usr/share/mime/packages/ai.storyteller.wordcraft-fork.xml
+  - src: "@STAGE@/usr/share/icons/hicolor/"
+    dst: /usr/share/icons/hicolor/
+    type: tree
+  - src: "@STAGE@/usr/share/doc/wordcraft-fork/"
+    dst: /usr/share/doc/wordcraft-fork/
+    type: tree
+
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  postremove: packaging/linux/postinst.sh

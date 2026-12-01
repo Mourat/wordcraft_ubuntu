@@ -1,12 +1,15 @@
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index a8371041..31809a54 100644
+index a8371041..679b533c 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -11,6 +11,8 @@
+@@ -11,6 +11,11 @@
  pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
      icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.wordcraft.png")),
      accent: Some([0x3f, 0x5f, 0xe0]),
 +    // Fork: updates come from this fork's releases, so an update never replaces the build with an upstream one.
++    // Its own id is the fork's package (`wordcraft-fork`) and release file names, so the official WordCraft
++    // installed beside it is not taken for this copy, nor this copy for it.
++    id: "wordcraft-fork",
 +    repo: "Mourat/wordcraft_ubuntu",
      ..craft::update::suite::WORDCRAFT
  };

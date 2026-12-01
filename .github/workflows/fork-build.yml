@@ -56,9 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(gh api "repos/$UPSTREAM_REPO/commits/$UPSTREAM_REF" --jq .sha)
-          # The build key: the upstream commit plus the patches and this workflow, so a change to
+          # The build key: the upstream commit plus the patches, the packaging and this workflow, so a change to
           # either side rebuilds.
-          patches=$(cat fork/patches/*.patch .github/workflows/fork-build.yml | sha256sum | cut -c1-12)
+          patches=$(cat fork/patches/*.patch fork/packaging/* .github/workflows/fork-build.yml | sha256sum | cut -c1-12)
           key="$sha-$patches"
           last_tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName,name \
             --jq '[.[] | select(.name | startswith("WordCraft fork "))][0].tagName // ""')
@@ -157,20 +157,24 @@ jobs:
           version="$base-beta.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
           cargo xtask version set "$version"
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      - name: Build and package (AppImage, deb, tar.gz)
+      - name: Build and package as wordcraft-fork (deb, tar.gz)
         env:
           WORDCRAFT_BUILD_SHA: ${{ needs.check.outputs.upstream_sha }}
           CRAFT_FONTS_DIR: ${{ steps.pins.outputs.fonts != '' && format('{0}/craft-fonts', github.workspace) || '' }}
           CRAFT_FONTS_REQUIRED: ${{ steps.pins.outputs.fonts != '' && '1' || '' }}
-        run: packaging/linux/package.sh --formats "appimage deb tar"
-      - name: Check the packages
+        # The fork's own packaging: a separate program beside the official WordCraft (fork/packaging/).
+        run: bash .fork/fork/packaging/package-fork.sh
+      - name: Check the package
         run: |
+          set -euo pipefail
           ls -la dist/release
           dpkg-deb --info dist/release/*.deb
-          for appimage in dist/release/*.AppImage; do
-            chmod +x "$appimage"
-            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version || true
-          done
+          dpkg-deb --contents dist/release/*.deb
+          # Nothing in it may carry the official package's paths.
+          if dpkg-deb --contents dist/release/*.deb | grep -E '/bin/wordcraft(-cli)?$|ai\.storyteller\.wordcraft\.|/doc/wordcraft/'; then
+            echo "::error::the package installs files of the official WordCraft package"
+            exit 1
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -183,7 +187,7 @@ jobs:
             echo
             for p in .fork/fork/patches/*.patch; do echo "- \`$(basename "$p")\`"; done
             echo
-            echo "Install on Ubuntu: \`sudo apt install ./wordcraft-$VERSION-linux-x86_64.deb\`"
+            echo "Install on Ubuntu: \`sudo apt install ./wordcraft-fork-$VERSION-linux-x86_64.deb\` (a separate program, \`wordcraft-fork\`, beside the official WordCraft)."
             echo
             echo "Build key: $BUILD_KEY"
           } >notes.md
