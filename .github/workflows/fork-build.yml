@@ -1,12 +1,13 @@
 # Fork build: takes upstream WordCraft (storytold/wordcraft, branch main), applies this fork's
 # patches from fork/patches/, builds the Linux packages and publishes them as a release of this
-# fork. Runs once a day and skips the build when neither upstream nor the patches changed.
+# fork. Runs by hand and skips the build when neither upstream nor the patches changed.
 # See fork/README.md.
 name: Fork build
 
 on:
-  schedule:
-    - cron: "30 5 * * *"
+  # No daily schedule: the fork is built and installed locally every day by
+  # ~/.local/bin/wordcraft-fork-update (systemd user timer wordcraft-fork-update.timer).
+  # Run this workflow by hand (Actions -> Fork build -> Run workflow) for a GitHub release.
   workflow_dispatch:
     inputs:
       force:

@@ -1,17 +1,20 @@
 # Сборка форка WordCraft
 
-Этот форк не хранит свою копию кода WordCraft. Каждый день workflow
-[`.github/workflows/fork-build.yml`](../.github/workflows/fork-build.yml):
+Этот форк не хранит свою копию кода WordCraft. Сборка берёт свежий `main` оригинала
+(`storytold/wordcraft`), накладывает патчи из [`patches/`](patches) по порядку имён и упаковывает
+форк как **отдельную программу** `wordcraft-fork` ([`packaging/`](packaging)).
 
-1. берёт свежий `main` оригинала (`storytold/wordcraft`);
-2. накладывает патчи из [`patches/`](patches) по порядку имён;
-3. собирает и упаковывает форк как **отдельную программу** `wordcraft-fork`
-   ([`packaging/`](packaging)): `.deb` и `.tar.gz` для Linux x86_64;
-4. публикует их как релиз этого форка `vX.Y.Z-beta.ГГГГММДД.N` и удаляет релизы старше десяти последних.
+**Основная сборка — локальная.** Каждый день на ПК её запускает таймер systemd
+`wordcraft-fork-update.timer`: скрипт `~/.local/bin/wordcraft-fork-update` берёт патчи из этого
+репозитория, собирает форк и ставит его в домашнюю папку (`~/.local`), без root. Если ни upstream,
+ни патчи не изменились, сборка пропускается. Журнал: `journalctl --user -u wordcraft-fork-update`;
+вручную: `wordcraft-fork-update` (или `--force`, чтобы пересобрать без изменений).
 
-Если ни upstream, ни патчи, ни упаковка не изменились, сборка пропускается. При пуше в `main`,
-который меняет `fork/` или workflow, сборка запускается сразу. Вручную её можно запустить так:
-**Actions → Fork build → Run workflow**. Галочка **force** пересобирает даже без изменений.
+**Сборка на GitHub** ([`.github/workflows/fork-build.yml`](../.github/workflows/fork-build.yml))
+больше не запускается по расписанию. Она запускается при пуше в `main`, который меняет `fork/`,
+и вручную: **Actions → Fork build → Run workflow** (галочка **force** пересобирает даже без
+изменений). Она публикует `.deb` и `.tar.gz` как релиз `vX.Y.Z-beta.ГГГГММДД.N` и удаляет релизы
+старше десяти последних.
 
 ## Отдельная программа рядом с официальным WordCraft
 
